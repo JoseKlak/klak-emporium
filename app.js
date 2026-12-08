@@ -743,7 +743,7 @@
     var addBtn=el("button",{class:"btn primary"},"+ Nova viagem"); addBtn.addEventListener("click",function(){ openTripEditor(null); });
     view.appendChild(pageHead("Viagens", state.viagens.length+" viagem(ns)", addBtn));
     if (!state.viagens.length){
-      view.appendChild(emptyState("🚗","Nenhuma viagem registrada","Cadastre suas viagens ao Paraguai com os gastos (combustível, pedágio, hospedagem, alimentação, imposto...). Isso entra no cálculo do lucro do negócio.","+ Nova viagem",function(){ openTripEditor(null); }));
+      view.appendChild(emptyState("🚗","Nenhuma viagem registrada","Cadastre suas viagens ao Paraguai com os gastos (energia, pedágio, hospedagem, alimentação, imposto...). Isso entra no cálculo do lucro do negócio.","+ Nova viagem",function(){ openTripEditor(null); }));
       return;
     }
     var totalGeral=state.viagens.reduce(function(s,t){return s+tripTotal(t);},0);
@@ -773,12 +773,12 @@
 
   function openTripEditor(t){
     var isNew=!t;
-    var d = t || { nome:"", data:todayISO(), destino:"Ciudad del Este", custos:[{desc:"Combustível",valor:0},{desc:"Alimentação",valor:0}] };
+    var d = t || { nome:"", data:todayISO(), destino:"Guaíra", custos:[{desc:"Energia",valor:0},{desc:"Alimentação",valor:0}] };
     var custos = JSON.parse(JSON.stringify(d.custos||[]));
 
     var fNome=el("input",{class:"input",value:d.nome||"",placeholder:"ex.: Viagem julho"});
     var fData=el("input",{class:"input",type:"date",value:d.data});
-    var fDest=el("input",{class:"input",value:d.destino||"",placeholder:"Ciudad del Este, Pedro Juan..."});
+    var fDest=el("input",{class:"input",value:d.destino||"",placeholder:"ex.: Guaíra"});
     var itensHost=el("div",{});
     var totalOut=el("div",{class:"row-flex",style:"justify-content:space-between;font-weight:700;padding-top:10px;border-top:1px solid var(--border);margin-top:6px"});
     function drawItens(){
@@ -1738,7 +1738,12 @@
       el("div",{class:"modal-body"}, body),
       foot
     ]));
-    m.addEventListener("click",function(e){ if(e.target===m) closeModal(); });
+    var pressOnBackdrop = false;
+    m.addEventListener("pointerdown",function(e){ pressOnBackdrop = e.target===m; },true);
+    m.addEventListener("click",function(e){
+      if(pressOnBackdrop && e.target===m) closeModal();
+      pressOnBackdrop = false;
+    });
     $("#modalRoot").appendChild(m);
   }
   function closeModal(){ $("#modalRoot").innerHTML=""; }
