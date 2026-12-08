@@ -7,7 +7,7 @@
   "use strict";
 
   var STORAGE_KEY = "importa.v1";
-  var APP_VERSAO = "11";   // aparece em Configurações — confere se o aparelho está atualizado
+  var APP_VERSAO = "12";   // aparece em Configurações — confere se o aparelho está atualizado
 
   /* ══════════════════════════════════════════════════════════════
      CONFIGURAÇÃO DA NUVEM — preencha a chave abaixo UMA vez.
@@ -266,11 +266,14 @@
   function bloquearPainel(){
     isAdmin = false;
     cloudUser = null;
+    sessaoRecuperacao = false;
     clearTimeout(pushTimer);
     closeModal();
     $("#view").replaceChildren();
     $(".app").hidden = true;
     $("#login").hidden = false;
+    $("#recoveryForm").hidden = true;
+    $("#loginForm").hidden = false;
     $("#loginPassword").value = "";
     statusLogin("", false);
   }
@@ -1526,6 +1529,7 @@
   var cloudStatus = "off";  // off | conectando | ok | erro
   var cloudMsg = "";
   var pushTimer = null;
+  var sessaoRecuperacao = false;
 
   function carregarSDK(cb){
     if (window.supabase && window.supabase.createClient) return cb(true);
@@ -1542,6 +1546,7 @@
       if (!loaded) throw new Error("Não foi possível conectar. Verifique a internet e tente novamente.");
       sb = window.supabase.createClient(NUVEM_URL, NUVEM_KEY);
       sb.auth.onAuthStateChange(function(event){
+        if (event==="PASSWORD_RECOVERY") sessaoRecuperacao = true;
         if (event==="SIGNED_OUT" && cloudUser) bloquearPainel();
       });
     }
@@ -1555,13 +1560,26 @@
   }
 
   async function restaurarSessao(){
+    var params = new URLSearchParams(location.hash.slice(1));
     try {
       await initCloud();
+      if (params.has("error") || params.has("error_code")){
+        statusLogin("Link inválido ou vencido. Solicite um novo link de recuperação.", false);
+        return;
+      }
       var session = await sb.auth.getSession();
       if (session.error) throw session.error;
       if (session.data.session){
         var verified = await sb.auth.getUser();
         if (!verified.error && autorizarUsuario(verified.data.user)){
+          if (params.get("type")==="recovery" &&
+              params.get("access_token")===session.data.session.access_token) sessaoRecuperacao = true;
+          if (sessaoRecuperacao){
+            $("#loginForm").hidden = true;
+            $("#recoveryForm").hidden = false;
+            $("#newPassword").focus();
+            return;
+          }
           abrirPainel();
           return;
         }
@@ -1569,6 +1587,35 @@
       statusLogin("", false);
     } catch(e){
       statusLogin("Não foi possível verificar a sessão. Tente entrar.", false);
+    }
+  }
+
+  async function salvarNovaSenha(event){
+    event.preventDefault();
+    var status = $("#recoveryStatus");
+    var button = $("#recoverySubmit");
+    var senha = $("#newPassword");
+    var confirmacao = $("#confirmPassword");
+    if (!sessaoRecuperacao || !cloudUser || button.disabled) return;
+    if (senha.value!==confirmacao.value){
+      status.textContent = "As senhas precisam ser iguais.";
+      return;
+    }
+    button.disabled = true;
+    status.textContent = "Salvando senha…";
+    try {
+      var result = await sb.auth.updateUser({ password:senha.value });
+      if (result.error) throw result.error;
+      sessaoRecuperacao = false;
+      senha.value = confirmacao.value = "";
+      $("#recoveryForm").hidden = true;
+      $("#loginForm").hidden = false;
+      toast("Senha da loja atualizada.", "good");
+      abrirPainel();
+    } catch(e){
+      status.textContent = "Não foi possível salvar. " + e.message;
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -1753,6 +1800,7 @@
     loadState();
     ultimaAssinatura = assinaturaDados();   // referência inicial: abrir o app não é "alterar"
     $("#loginForm").addEventListener("submit", entrarPainel);
+    $("#recoveryForm").addEventListener("submit", salvarNovaSenha);
     $("#adminBtn").addEventListener("click", sairPainel);
     setTheme(state.settings.theme||"light");
     document.querySelectorAll(".nav-item").forEach(function(b){ b.addEventListener("click",function(){ go(b.getAttribute("data-route")); }); });
