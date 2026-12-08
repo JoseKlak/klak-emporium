@@ -527,7 +527,7 @@
 
   function openProductEditor(p, prefill){
     var isNew=!p;
-    var d = p || { nome:"", categoria:"Celular", custoUnit:0, quantidade:1, precoVenda:0, imagens:[], descricao:"", viagemId:"", anunciado:false, entregaGratis:true };
+    var d = p || { nome:"", categoria:"Celular", custoUnit:0, quantidade:1, precoVenda:0, imagens:[], descricao:"", viagemId:"", anunciado:true, entregaGratis:true };
     if (isNew && prefill) { for (var pk in prefill) if (prefill[pk]!=null && prefill[pk]!=="") d[pk]=prefill[pk]; }
 
     var fNome=el("input",{class:"input",value:d.nome,placeholder:"ex.: iPhone 15 128GB Preto"});
@@ -545,7 +545,7 @@
 
     var fViagem=el("select",{class:"input"}); fViagem.appendChild(el("option",{value:""},"— nenhuma —"));
     state.viagens.slice().sort(function(a,b){return (b.data||"").localeCompare(a.data||"");}).forEach(function(t){ fViagem.appendChild(el("option",{value:t.id,selected:t.id===d.viagemId?"selected":null}, (t.nome||"Viagem")+" · "+fmtDateBR(t.data))); });
-    var fDesc=el("textarea",{class:"input",style:"min-height:64px",placeholder:"descrição para a vitrine / anúncio"}); fDesc.value=d.descricao||"";
+    var fDesc=el("textarea",{class:"input",rows:7,style:"resize:vertical",placeholder:"descrição para a vitrine / anúncio"}); fDesc.value=d.descricao||"";
     var fAnunciado=el("input",{type:"checkbox",checked:d.anunciado?"checked":null});
 
     // galeria de fotos
@@ -773,7 +773,10 @@
 
   function openTripEditor(t){
     var isNew=!t;
-    var d = t || { nome:"", data:todayISO(), destino:"Guaíra", custos:[{desc:"Energia",valor:0},{desc:"Alimentação",valor:0}] };
+    var d = t || {
+      nome:"", data:todayISO(), destino:"Guaíra",
+      custos:[{desc:"Energia",valor:40},{desc:"Manutenção do carro",valor:20},{desc:"Alimentação",valor:0}]
+    };
     var custos = JSON.parse(JSON.stringify(d.custos||[]));
 
     var fNome=el("input",{class:"input",value:d.nome||"",placeholder:"ex.: Viagem julho"});
