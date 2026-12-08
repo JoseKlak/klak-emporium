@@ -7,7 +7,7 @@
   "use strict";
 
   var STORAGE_KEY = "importa.v1";
-  var APP_VERSAO = "8";   // aparece em Configurações — confere se o aparelho está atualizado
+  var APP_VERSAO = "11";   // aparece em Configurações — confere se o aparelho está atualizado
 
   /* ══════════════════════════════════════════════════════════════
      CONFIGURAÇÃO DA NUVEM — preencha a chave abaixo UMA vez.
@@ -19,6 +19,7 @@
      ══════════════════════════════════════════════════════════════ */
   var NUVEM_URL = "https://bjyjtokmtkqtpdpfnlcb.supabase.co";
   var NUVEM_KEY = "sb_publishable_UPia2wVbWJXcSjS_ln9Nhg_Wxf0-_bS";
+  var DONO_ID = "24ac80f6-7db7-4e28-bacf-5182b6f79a3f";
   var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
   var MESES_LONGO = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
   var CATEGORIAS = ["Celular","Notebook","Tablet","TV","Áudio","Games","Câmera","Drone","Acessórios","Informática","Outro"];
@@ -94,12 +95,11 @@
   // normaliza/migra o estado (usado ao carregar e ao baixar da nuvem)
   function loadStateFix() {
     if (!state.settings) state.settings = { theme: "light" };
-    if (!state.settings.admin) state.settings.admin = { pass: hashStr("klak2026") }; // senha padrão: klak2026
+    delete state.settings.admin;
+    delete state.settings.sbUrl;
+    delete state.settings.sbKey;
     if (!state.settings.lojaNome) state.settings.lojaNome = "Klak Emporium";
     if (state.settings.whatsapp == null) state.settings.whatsapp = "5545998309108";
-    // nuvem já vem configurada pelo próprio app (vale para qualquer aparelho)
-    if (!state.settings.sbUrl && NUVEM_URL) state.settings.sbUrl = NUVEM_URL;
-    if (!state.settings.sbKey && NUVEM_KEY) state.settings.sbKey = NUVEM_KEY;
     if (state.settings.entregaTexto == null) state.settings.entregaTexto = "Entrega grátis para Toledo, Cascavel e Marechal";
     // migração: produtos que já estavam visíveis na vitrine continuam visíveis
     if (!state.settings.migrouVitrine){
@@ -127,7 +127,7 @@
     var v=(state.vendas||[]).map(function(x){ return [x.id,x.data,x.quantidade,x.precoUnit,x.taxaPct,x.plataforma,x.produtoId].join(","); }).join("|");
     var t=(state.viagens||[]).map(function(x){ return [x.id,x.data,x.nome,x.destino,(x.custos||[]).map(function(c){return c.desc+":"+c.valor;}).join(";")].join(","); }).join("|");
     var st=state.settings||{};
-    var c=[st.lojaNome,st.whatsapp,st.slogan,st.entregaTexto,st.siteUrl,(st.admin&&st.admin.pass)].join("~");
+    var c=[st.lojaNome,st.whatsapp,st.slogan,st.entregaTexto,st.siteUrl].join("~");
     return hashStr(p+"#"+v+"#"+t+"#"+c);
   }
   var ultimaAssinatura = null;
@@ -258,34 +258,40 @@
 
   /* ---------- admin / acesso ---------- */
   var isAdmin = false;
-  var ADMIN_ROUTES = ["dashboard","estoque","vendas","viagens","config","ideias"];
-  function loadAdmin(){ try{ isAdmin = localStorage.getItem("importa.admin")==="1"; }catch(e){ isAdmin=false; } }
-  function applyAdminUI(){
-    document.querySelectorAll(".nav-item").forEach(function(b){
-      var r=b.getAttribute("data-route");
-      b.style.display = (r==="vitrine" || isAdmin) ? "" : "none";
+  function statusLogin(message, busy){
+    $("#loginStatus").textContent = message;
+    $("#loginSubmit").disabled = busy;
+  }
+
+  function bloquearPainel(){
+    isAdmin = false;
+    cloudUser = null;
+    clearTimeout(pushTimer);
+    closeModal();
+    $("#view").replaceChildren();
+    $(".app").hidden = true;
+    $("#login").hidden = false;
+    $("#loginPassword").value = "";
+    statusLogin("", false);
+  }
+
+  function abrirPainel(){
+    statusLogin("Sincronizando dados…", true);
+    sincronizar(function(ok, msg){
+      if (!cloudUser) return;
+      if (!ok){
+        statusLogin("Não foi possível sincronizar. Tente entrar novamente. " + msg, false);
+        return;
+      }
+      $("#loginPassword").value = "";
+      statusLogin("", false);
+      $("#login").hidden = true;
+      $(".app").hidden = false;
+      isAdmin = true;
+      setTheme(state.settings.theme||"light");
+      go("dashboard");
     });
-    var foot=$(".sidebar-foot"); var ex=$("#adminBtn"); if(ex) ex.remove();
-    var btn=el("button",{id:"adminBtn",class:"btn ghost sm",title:isAdmin?"Sair da gestão":"Entrar (admin)"},[
-      el("span",{},isAdmin?"🔓":"🔒"), el("span",{id:"adminLbl"}, isAdmin?"Sair da gestão":"Entrar (admin)")
-    ]);
-    btn.addEventListener("click", isAdmin?logoutAdmin:openLogin);
-    foot.appendChild(btn);
   }
-  function openLogin(){
-    var fPass=el("input",{class:"input",type:"password",placeholder:"senha"});
-    fPass.addEventListener("keydown",function(e){ if(e.key==="Enter") tryLogin(); });
-    function tryLogin(){
-      if (hashStr(fPass.value)===state.settings.admin.pass){ isAdmin=true; try{localStorage.setItem("importa.admin","1");}catch(e){} closeModal(); applyAdminUI(); go("dashboard"); toast("Modo gestão ativado ✓","good"); }
-      else toast("Senha incorreta.","err");
-    }
-    modal("Área do administrador", el("div",{class:"stack"},[
-      el("p",{class:"muted small",style:"margin:0"},"Estas funções são só suas. O cliente final vê apenas a Vitrine."),
-      el("label",{class:"field"},[el("span",{class:"lbl"},"Senha"),fPass])
-    ]), [ {label:"Cancelar",cls:"btn ghost",onClick:closeModal}, {label:"Entrar",cls:"btn primary",onClick:tryLogin} ]);
-    setTimeout(function(){ try{fPass.focus();}catch(e){} },60);
-  }
-  function logoutAdmin(){ isAdmin=false; try{localStorage.removeItem("importa.admin");}catch(e){} applyAdminUI(); go("vitrine"); toast("Você saiu do modo gestão."); }
 
   /* ---------- dados de exemplo (teste) ---------- */
   function seedSample(){
@@ -315,12 +321,13 @@
   var currentRoute = "dashboard";
   var dashMonth = null;
   function go(route){
-    if (!isAdmin && ADMIN_ROUTES.indexOf(route)>=0) route="vitrine";
+    if (!isAdmin) return;
     currentRoute=route;
     document.querySelectorAll(".nav-item").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-route")===route); });
     render();
   }
   function render(){
+    if (!isAdmin) return;
     var view=$("#view"); view.innerHTML="";
     var fn=({ dashboard:renderDashboard, estoque:renderEstoque, vendas:renderVendas, viagens:renderViagens, vitrine:renderVitrine, config:renderConfig, ideias:renderIdeias })[currentRoute];
     try { fn(view); }
@@ -933,7 +940,7 @@
      Por isso você não precisa gerar de novo a cada mudança.               */
   function exportVitrineShell(){
     if(!cloudUser){ toast("Entre na nuvem primeiro (Configurações).","err"); return; }
-    var URLB = state.settings.sbUrl, KEYB = state.settings.sbKey, DONO = cloudUser.id;
+    var URLB = NUVEM_URL, KEYB = NUVEM_KEY, DONO = cloudUser.id;
     var html = [
 '<!DOCTYPE html>',
 '<html lang="pt-BR"><head><meta charset="UTF-8">',
@@ -1383,22 +1390,11 @@
       seedBtn
     ]))));
 
-    // admin
-    var fPass=el("input",{class:"input",type:"password",placeholder:"nova senha"});
-    var fPass2=el("input",{class:"input",type:"password",placeholder:"repita a senha"});
-    var savePass=el("button",{class:"btn primary"},"Alterar senha");
-    savePass.addEventListener("click",function(){ if(fPass.value.length<4){ toast("Senha muito curta (mín. 4).","err"); return; } if(fPass.value!==fPass2.value){ toast("As senhas não conferem.","err"); return; } state.settings.admin.pass=hashStr(fPass.value); saveState(); fPass.value=fPass2.value=""; toast("Senha do admin alterada ✓","good"); });
-    view.appendChild(el("div",{class:"mt-lg"}, card("Acesso do administrador", el("div",{},[
-      el("p",{class:"muted small",style:"margin-top:0"},"Só você (admin) vê Dashboard, Estoque, Vendas, Viagens e Configurações. O cliente final vê apenas a Vitrine. Senha padrão inicial: "+(state.settings.admin.pass===hashStr("klak2026")?"“klak2026” — troque abaixo.":"já personalizada.")),
-      el("div",{class:"grid grid-2"},[ el("label",{class:"field"},[el("span",{class:"lbl"},"Nova senha"),fPass]), el("label",{class:"field"},[el("span",{class:"lbl"},"Confirmar"),fPass2]) ]),
-      el("div",{class:"mt"},savePass)
-    ]))));
-
     var exportBtn=el("button",{class:"btn primary"},"⬇️ Exportar backup (JSON)"); exportBtn.addEventListener("click",exportBackup);
     var importInput=el("input",{type:"file",accept:".json",class:"hidden"}); importInput.addEventListener("change",function(){ if(importInput.files[0]) importBackup(importInput.files[0]); importInput.value=""; });
     var importBtn=el("button",{class:"btn"},"⬆️ Restaurar backup"); importBtn.addEventListener("click",function(){ importInput.click(); });
     view.appendChild(el("div",{class:"mt-lg"}, card("Backup", el("div",{},[
-      el("p",{class:"muted small",style:"margin-top:0"},"Seus dados (e fotos) ficam só neste navegador. Exporte um backup de vez em quando — especialmente antes de limpar o navegador. As fotos deixam o arquivo maior."),
+      el("p",{class:"muted small",style:"margin-top:0"},"Uma cópia dos seus dados e fotos fica neste navegador e é sincronizada com a nuvem. Exporte um backup de vez em quando — especialmente antes de limpar o navegador. As fotos deixam o arquivo maior."),
       el("div",{class:"row-flex"},[exportBtn,importBtn,importInput])
     ]))));
 
@@ -1425,7 +1421,7 @@
   }
   function importBackup(file){
     var reader=new FileReader();
-    reader.onload=function(e){ try{ var data=JSON.parse(e.target.result); if(!data.produtos&&!data.vendas) throw new Error("fmt"); confirmModal("Restaurar backup?","Substitui todos os dados atuais pelos do arquivo.",function(){ state=data; if(!state.settings) state.settings={theme:"light"}; saveState(); setTheme(state.settings.theme||"light"); toast("Backup restaurado ✓","good"); go("dashboard"); }); }catch(err){ toast("Arquivo inválido.","err"); } };
+    reader.onload=function(e){ try{ var data=JSON.parse(e.target.result); if(!data.produtos&&!data.vendas) throw new Error("fmt"); confirmModal("Restaurar backup?","Substitui todos os dados atuais pelos do arquivo.",function(){ state=data; loadStateFix(); saveState(); setTheme(state.settings.theme||"light"); toast("Backup restaurado ✓","good"); go("dashboard"); }); }catch(err){ toast("Arquivo inválido.","err"); } };
     reader.readAsText(file);
   }
 
@@ -1523,16 +1519,13 @@
 
   /* ========================================================
      NUVEM (Supabase) — acessar o sistema de qualquer lugar
-     Banco + login de verdade. Sem configurar, o app segue
-     funcionando 100% local (localStorage), como sempre.
+     Login obrigatório na conta da loja.
      ======================================================== */
   var sb = null;            // cliente supabase
   var cloudUser = null;     // usuário logado na nuvem
   var cloudStatus = "off";  // off | conectando | ok | erro
   var cloudMsg = "";
   var pushTimer = null;
-
-  function cloudConfigurada(){ return !!(state.settings.sbUrl && state.settings.sbKey); }
 
   function carregarSDK(cb){
     if (window.supabase && window.supabase.createClient) return cb(true);
@@ -1543,41 +1536,77 @@
     document.head.appendChild(s);
   }
 
-  function initCloud(cb){
-    cb = cb || function(){};
-    if (!cloudConfigurada()){ cloudStatus="off"; return cb(false,"nuvem não configurada"); }
-    cloudStatus="conectando";
-    carregarSDK(function(ok){
-      if (!ok){ cloudStatus="erro"; cloudMsg="não consegui carregar a biblioteca (sem internet?)"; return cb(false,cloudMsg); }
-      try { sb = window.supabase.createClient(state.settings.sbUrl, state.settings.sbKey); }
-      catch(e){ cloudStatus="erro"; cloudMsg=e.message; return cb(false,cloudMsg); }
-      sb.auth.getSession().then(function(r){
-        cloudUser = (r && r.data && r.data.session) ? r.data.session.user : null;
-        cloudStatus = cloudUser ? "ok" : "off";
-        cb(true);
-      }, function(e){ cloudStatus="erro"; cloudMsg=String(e); cb(false,cloudMsg); });
-    });
+  async function initCloud(){
+    if (!sb){
+      var loaded = await new Promise(carregarSDK);
+      if (!loaded) throw new Error("Não foi possível conectar. Verifique a internet e tente novamente.");
+      sb = window.supabase.createClient(NUVEM_URL, NUVEM_KEY);
+      sb.auth.onAuthStateChange(function(event){
+        if (event==="SIGNED_OUT" && cloudUser) bloquearPainel();
+      });
+    }
   }
 
-  function cloudEntrar(email, senha, cb){
-    if(!sb) return cb(false,"nuvem não iniciada");
-    sb.auth.signInWithPassword({ email:email, password:senha }).then(function(r){
-      if (r.error) return cb(false, r.error.message);
-      cloudUser = r.data.user; cloudStatus="ok"; cb(true);
-    }, function(e){ cb(false,String(e)); });
+  function autorizarUsuario(user){
+    if (!user || user.id!==DONO_ID) return false;
+    cloudUser = user;
+    cloudStatus = "ok";
+    return true;
   }
-  function cloudCriarConta(email, senha, cb){
-    if(!sb) return cb(false,"nuvem não iniciada");
-    sb.auth.signUp({ email:email, password:senha }).then(function(r){
-      if (r.error) return cb(false, r.error.message);
-      cloudUser = r.data.user;
-      cb(true, r.data.session ? null : "confirme o e-mail antes de entrar");
-    }, function(e){ cb(false,String(e)); });
+
+  async function restaurarSessao(){
+    try {
+      await initCloud();
+      var session = await sb.auth.getSession();
+      if (session.error) throw session.error;
+      if (session.data.session){
+        var verified = await sb.auth.getUser();
+        if (!verified.error && autorizarUsuario(verified.data.user)){
+          abrirPainel();
+          return;
+        }
+      }
+      statusLogin("", false);
+    } catch(e){
+      statusLogin("Não foi possível verificar a sessão. Tente entrar.", false);
+    }
   }
-  function cloudSair(cb){
-    clearTimeout(pushTimer);
-    if(!sb) return cb&&cb();
-    sb.auth.signOut().then(function(){ cloudUser=null; cloudStatus="off"; cb&&cb(); });
+
+  async function entrarPainel(event){
+    event.preventDefault();
+    if ($("#loginSubmit").disabled) return;
+    statusLogin("Entrando…", true);
+    try {
+      await initCloud();
+      var result = await sb.auth.signInWithPassword({
+        email: $("#loginEmail").value.trim(),
+        password: $("#loginPassword").value
+      });
+      if (result.error || !autorizarUsuario(result.data.user)){
+        if (!result.error) await sb.auth.signOut({ scope:"local" });
+        $("#loginPassword").value = "";
+        statusLogin("E-mail ou senha inválidos para esta loja.", false);
+        return;
+      }
+      abrirPainel();
+    } catch(e){
+      statusLogin("Não foi possível conectar. Verifique a internet e tente novamente.", false);
+    }
+  }
+
+  async function sairPainel(){
+    var button = $("#adminBtn");
+    button.disabled = true;
+    saveLocalOnly();
+    try {
+      var result = await sb.auth.signOut({ scope:"local" });
+      if (result.error) throw result.error;
+      bloquearPainel();
+    } catch(e){
+      toast("Não foi possível sair. Tente novamente.", "err");
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function puxarDaNuvem(cb){
@@ -1645,7 +1674,6 @@
   }
 
   function nuvemResumo(){
-    if (!cloudConfigurada()) return { txt:"Não configurada — o sistema roda só neste computador.", cls:"muted" };
     if (cloudStatus==="erro") return { txt:"Erro: "+cloudMsg, cls:"neg" };
     if (!cloudUser) return { txt:"Configurada, mas você não entrou.", cls:"muted" };
     var q = state.settings.ultimaSync ? (" · última sincronização "+fmtDateTime(state.settings.ultimaSync)) : "";
@@ -1657,50 +1685,6 @@
     var r = nuvemResumo();
     box.appendChild(el("p",{class:"small "+(r.cls==="pos"?"pos":(r.cls==="neg"?"neg":"muted")),style:"margin-top:0"}, r.txt));
     box.appendChild(el("p",{class:"hint",style:"margin-top:0"},"Versão do app neste aparelho: "+APP_VERSAO+" — se estiver diferente em outro computador, aperte Ctrl+F5 lá."));
-
-    if (!cloudConfigurada()){
-      var fUrl=el("input",{class:"input",value:state.settings.sbUrl||"",placeholder:"https://xxxxx.supabase.co"});
-      var fKey=el("input",{class:"input",value:state.settings.sbKey||"",placeholder:"chave anon (public)"});
-      var salvar=el("button",{class:"btn primary"},"Salvar e conectar");
-      salvar.addEventListener("click",function(){
-        state.settings.sbUrl=fUrl.value.trim(); state.settings.sbKey=fKey.value.trim();
-        if(!state.settings.sbUrl||!state.settings.sbKey){ toast("Preencha os dois campos.","err"); return; }
-        saveState();
-        initCloud(function(ok,err){ if(ok) toast("Conectado à nuvem ✓","good"); else toast("Falhou: "+err,"err"); render(); });
-      });
-      box.appendChild(el("div",{class:"grid grid-2"},[
-        el("label",{class:"field"},[el("span",{class:"lbl"},"URL do projeto"),fUrl]),
-        el("label",{class:"field"},[el("span",{class:"lbl"},"Chave anon (public)"),fKey])
-      ]));
-      box.appendChild(el("div",{class:"mt"},salvar));
-      box.appendChild(el("p",{class:"hint",style:"margin-top:10px"},"Como conseguir esses dois valores está no arquivo COMO-SUBIR-ONLINE.md, na pasta do sistema."));
-      return card("Acesso pela internet (nuvem)", box);
-    }
-
-    if (!cloudUser){
-      var fMail=el("input",{class:"input",type:"email",placeholder:"seu@email.com"});
-      var fSenha=el("input",{class:"input",type:"password",placeholder:"senha (mín. 6)"});
-      var entrar=el("button",{class:"btn primary"},"Entrar");
-      var criar=el("button",{class:"btn"},"Criar conta");
-      entrar.addEventListener("click",function(){
-        cloudEntrar(fMail.value.trim(), fSenha.value, function(ok,err){
-          if(!ok){ toast("Não entrou: "+err,"err"); return; }
-          sincronizar(function(ok2,msg){ toast(ok2?("Conectado ✓ — "+msg):("Erro ao sincronizar: "+msg), ok2?"good":"err"); render(); });
-        });
-      });
-      criar.addEventListener("click",function(){
-        cloudCriarConta(fMail.value.trim(), fSenha.value, function(ok,err){
-          if(!ok){ toast("Não criou: "+err,"err"); return; }
-          toast(err?("Conta criada — "+err):"Conta criada ✓","good"); render();
-        });
-      });
-      box.appendChild(el("div",{class:"grid grid-2"},[
-        el("label",{class:"field"},[el("span",{class:"lbl"},"E-mail"),fMail]),
-        el("label",{class:"field"},[el("span",{class:"lbl"},"Senha"),fSenha])
-      ]));
-      box.appendChild(el("div",{class:"row-flex mt"},[entrar,criar]));
-      return card("Acesso pela internet (nuvem)", box);
-    }
 
     var sync=el("button",{class:"btn primary"},"🔄 Sincronizar agora");
     sync.addEventListener("click",function(){
@@ -1723,12 +1707,9 @@
         enviarParaNuvem(function(ok,err){ toast(ok?"Enviado ✓":"Erro: "+err, ok?"good":"err"); render(); });
       });
     });
-    var sair=el("button",{class:"btn danger"},"Sair da nuvem");
-    sair.addEventListener("click",function(){ cloudSair(function(){ toast("Você saiu da nuvem."); render(); }); });
-
     box.appendChild(el("p",{class:"muted small"},"Suas mudanças são enviadas sozinhas alguns segundos depois de cada alteração. Se usar em dois aparelhos, sincronize antes de mexer."));
-    box.appendChild(el("div",{class:"row-flex wrap",style:"gap:8px"},[sync,baixar,enviar,sair]));
-    return card("Acesso pela internet (nuvem)", box);
+    box.appendChild(el("div",{class:"row-flex wrap",style:"gap:8px"},[sync,baixar,enviar]));
+    return card("Sincronização", box);
   }
 
   /* ---------- modal / toast ---------- */
@@ -1771,7 +1752,8 @@
   function boot(){
     loadState();
     ultimaAssinatura = assinaturaDados();   // referência inicial: abrir o app não é "alterar"
-    loadAdmin();
+    $("#loginForm").addEventListener("submit", entrarPainel);
+    $("#adminBtn").addEventListener("click", sairPainel);
     setTheme(state.settings.theme||"light");
     document.querySelectorAll(".nav-item").forEach(function(b){ b.addEventListener("click",function(){ go(b.getAttribute("data-route")); }); });
     $("#themeToggle").addEventListener("click",function(){ setTheme(state.settings.theme==="dark"?"light":"dark"); render(); });
@@ -1779,14 +1761,7 @@
     var sideBtn=$("#sideToggle");
     if (sideBtn) sideBtn.addEventListener("click", toggleSidebar);
     aplicarSidebar();
-    applyAdminUI();
-    go(isAdmin ? "dashboard" : "vitrine");
-    // nuvem: se já estiver configurada, conecta e sincroniza sozinho
-    if (cloudConfigurada()){
-      initCloud(function(ok){
-        if (ok && cloudUser){ sincronizar(function(ok2,msg){ if(ok2 && /baixei/.test(msg||"")) render(); }); }
-      });
-    }
+    restaurarSessao();
   }
   if (document.readyState==="loading") document.addEventListener("DOMContentLoaded",boot);
   else boot();
